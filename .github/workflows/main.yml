@@ -9,27 +9,22 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          # تثبيت الـ RDP والاعتماديات الأساسية لواجهة العرض مع خادم XFCE4 المستقر
-          sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker xvfb x11vnc xrdp net-tools adb xfce4 xfce4-goodies
+          # تثبيت الـ RDP ومحاكي الشاشات الافتراضية مع أدوات بث VNC والـ ADB
+          sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker xvfb x11vnc xrdp net-tools adb
           kvm-ok
 
-      - name: Create Custom User & Password
-        run: |
-          # إنشاء مستخدم باسم AnimeXG22 وتعيين كلمة المرور Admin#123
-          sudo useradd -m -s /bin/bash AnimeXG22
-          echo "AnimeXG22:Admin#123" | sudo chpasswd
-          sudo usermod -aG sudo,ssl-cert AnimeXG22
-          
-          # حل مشكلة الصلاحيات عبر استخدام الأمر sudo tee للكتابة داخل مجلد المستخدم الجديد
-          echo "xfce4-session" | sudo tee /home/AnimeXG22/.xsession
-          sudo chown AnimeXG22:AnimeXG22 /home/AnimeXG22/.xsession
-
-      - name: Configure XRDP Server
+      - name: Configure XRDP Server (VNC Pass-through)
         run: |
           sudo systemctl enable xrdp
           sudo systemctl start xrdp
-          # ضبط الإعدادات الافتراضية للاتصال لطلب اسم المستخدم وكلمة المرور
-          sudo sed -i 's/port=-1/port=ask-1/g' /etc/xrdp/xrdp.ini
+          
+          # تعديل ملف إعدادات XRDP لإجبار الاتصال على استخدام بروتوكول VNC الموجه لشاشة الأندرويد مباشرة
+          # سيقوم بسؤالك عن كلمة المرور المحددة فقط عند الاتصال لضمان الأمان
+          sudo sed -i 's/port=-1/port=5900/g' /etc/xrdp/xrdp.ini
+          sudo sed -i 's/username=ask/username=AnimeXG22/g' /etc/xrdp/xrdp.ini
+          
+          # إعادة تشغيل الخادم لتطبيق الإعدادات الجديدة
+          sudo systemctl restart xrdp
 
       - name: Connect to Tailscale (Official Action)
         uses: tailscale/github-action@v2
@@ -50,32 +45,37 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: true
-          # تخصيص أعلى إمكانيات مسموحة (4 أنوية، 8 جيجا رام، 4 جيجا مساحة داخلية، وتسريع العتاد)
+          # تخصيص أعلى إمكانيات عتادية مسموحة للمحاكي ليعمل بأعلى سلاسة
           emulator-options: -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 8192 -partition-size 4096 -accel on
           disable-animations: true
           script: |
-            # تشغيل الشاشة الافتراضية بدقة عالية تناسب الأندرويد 1080x1920
+            # 1. إنشاء الشاشة الافتراضية رقم 10 بدقة متوافقة مع الأندرويد وعرض RDP
             Xvfb :10 -screen 0 1080x1920x24 &
             export DISPLAY=:10
             
-            # بث واجهة المحاكي عبر خادم VNC داخلي لربطه بالـ RDP
-            nohup x11vnc -display :10 -forever -shared -nopw -bg -rfbport 5900 &
+            # 2. إنشاء بث VNC آمن ومحمي بكلمة المرور المطلوبة (Admin#123) على المنفذ 5900
+            # هذا يمنع الشاشة الرمادية ويجعل الـ RDP يتصل ببث الأندرويد مباشرة
+            mkdir -p ~/.vnc
+            x11vnc -storepass "Admin#123" ~/.vnc/passwd
+            nohup x11vnc -display :10 -forever -shared -rfbauth ~/.vnc/passwd -bg -rfbport 5900 &
             
-            # انتظر إقلاع المحاكي ثم افتح قفل الشاشة تلقائياً
+            # 3. الانتظار حتى يقلع نظام الأندرويد بالكامل ثم إرسال أمر فتح القفل
+            echo "Waiting for Android Emulator to boot..."
             adb wait-for-device
+            sleep 10
             adb shell input keyevent 82
             
             echo "==========================================="
             echo "=== REMOTE DESKTOP (RDP) ACCESS IS READY ==="
-            echo "1. Open Remote Desktop Connection (mstsc) on your Windows PC."
+            echo "1. Open Remote Desktop Connection (mstsc) on your PC."
             echo "2. Computer: $TAILSCALE_IP"
-            echo "3. Log in with:"
-            echo "   - Username: AnimeXG22"
+            echo "3. When the login screen appears:"
+            echo "   - Session: VNC"
             echo "   - Password: Admin#123"
             echo "==========================================="
             
-            # حلقة تكرارية مستمرة لمنع إغلاق السيرفر والمحافظة على التشغيل لأطول فترة
+            # حلقة الإبقاء على تشغيل الخادم دون توقف أو إغلاق
             while true; do
-              echo "[$(date)] Android Emulator 12 (Max Specs) via RDP Active"
+              echo "[$(date)] Android Emulator 12 (Direct VNC-RDP) Active"
               sleep 300
             done
