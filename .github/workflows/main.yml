@@ -13,17 +13,13 @@ jobs:
           sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker xvfb x11vnc xrdp net-tools adb
           kvm-ok
 
-      - name: Configure XRDP Server (VNC Pass-through)
+      - name: Configure XRDP Server
         run: |
           sudo systemctl enable xrdp
           sudo systemctl start xrdp
           
-          # تعديل ملف إعدادات XRDP لإجبار الاتصال على استخدام بروتوكول VNC الموجه لشاشة الأندرويد مباشرة
-          # سيقوم بسؤالك عن كلمة المرور المحددة فقط عند الاتصال لضمان الأمان
-          sudo sed -i 's/port=-1/port=5900/g' /etc/xrdp/xrdp.ini
-          sudo sed -i 's/username=ask/username=AnimeXG22/g' /etc/xrdp/xrdp.ini
-          
-          # إعادة تشغيل الخادم لتطبيق الإعدادات الجديدة
+          # تعديل الإعدادات لضمان بقاء خادم XRDP مستقراً ومستعداً للربط الداخلي
+          sudo sed -i 's/port=-1/port=ask-1/g' /etc/xrdp/xrdp.ini
           sudo systemctl restart xrdp
 
       - name: Connect to Tailscale (Official Action)
@@ -53,29 +49,30 @@ jobs:
             Xvfb :10 -screen 0 1080x1920x24 &
             export DISPLAY=:10
             
-            # 2. إنشاء بث VNC آمن ومحمي بكلمة المرور المطلوبة (Admin#123) على المنفذ 5900
-            # هذا يمنع الشاشة الرمادية ويجعل الـ RDP يتصل ببث الأندرويد مباشرة
-            mkdir -p ~/.vnc
-            x11vnc -storepass "Admin#123" ~/.vnc/passwd
-            nohup x11vnc -display :10 -forever -shared -rfbauth ~/.vnc/passwd -bg -rfbport 5900 &
+            # 2. بدء بث VNC على المنفذ 5900 بدون كلمة مرور داخلية لتجنب تعارض الـ XRDP
+            # الأمان مضمون لأن شبكة Tailscale تحمي السيرفر بالكامل من الخارج
+            sleep 3
+            nohup x11vnc -display :10 -forever -shared -nopw -bg -rfbport 5900 -localhost &
             
             # 3. الانتظار حتى يقلع نظام الأندرويد بالكامل ثم إرسال أمر فتح القفل
             echo "Waiting for Android Emulator to boot..."
             adb wait-for-device
-            sleep 10
+            sleep 5
             adb shell input keyevent 82
             
             echo "==========================================="
             echo "=== REMOTE DESKTOP (RDP) ACCESS IS READY ==="
             echo "1. Open Remote Desktop Connection (mstsc) on your PC."
             echo "2. Computer: $TAILSCALE_IP"
-            echo "3. When the login screen appears:"
-            echo "   - Session: VNC"
-            echo "   - Password: Admin#123"
+            echo "3. When the XRDP login screen appears, fill it EXACTLY like this:"
+            echo "   - Session: vnc-any"
+            echo "   - IP: 127.0.0.1"
+            echo "   - Port: 5900"
+            echo "   - Password: (Leave it completely empty / اترك خانة الباسورد فارغة)"
             echo "==========================================="
             
             # حلقة الإبقاء على تشغيل الخادم دون توقف أو إغلاق
             while true; do
-              echo "[$(date)] Android Emulator 12 (Direct VNC-RDP) Active"
+              echo "[$(date)] Android Emulator 12 (vnc-any Pass-through) Active"
               sleep 300
             done
