@@ -4,12 +4,12 @@ on:
 jobs:
   secure-android-rdp:
     runs-on: ubuntu-latest
-    timeout-minutes: 3600 # أقصى وقت تشغيل مسموح به في الـ workflow (60 ساعة)
+    timeout-minutes: 3600 # أقصى وقت تشغيل مسموح به (60 ساعة)
     steps:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          # تثبيت الـ RDP والاعتماديات الأساسية لواجهة العرض مع خادم XFCE4 لضمان عمل الـ RDP بشكل صحيح
+          # تثبيت الـ RDP والاعتماديات الأساسية لواجهة العرض مع خادم XFCE4 المستقر
           sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker xvfb x11vnc xrdp net-tools adb xfce4 xfce4-goodies
           kvm-ok
 
@@ -20,15 +20,15 @@ jobs:
           echo "AnimeXG22:Admin#123" | sudo chpasswd
           sudo usermod -aG sudo,ssl-cert AnimeXG22
           
-          # إعداد واجهة XFCE كمظهر افتراضي للمستخدم عند تسجيل الدخول عبر RDP
-          echo "xfce4-session" > /home/AnimeXG22/.xsession
+          # حل مشكلة الصلاحيات عبر استخدام الأمر sudo tee للكتابة داخل مجلد المستخدم الجديد
+          echo "xfce4-session" | sudo tee /home/AnimeXG22/.xsession
           sudo chown AnimeXG22:AnimeXG22 /home/AnimeXG22/.xsession
 
       - name: Configure XRDP Server
         run: |
           sudo systemctl enable xrdp
           sudo systemctl start xrdp
-          # ضبط الإعدادات الافتراضية للاتصال
+          # ضبط الإعدادات الافتراضية للاتصال لطلب اسم المستخدم وكلمة المرور
           sudo sed -i 's/port=-1/port=ask-1/g' /etc/xrdp/xrdp.ini
 
       - name: Connect to Tailscale (Official Action)
@@ -50,18 +50,18 @@ jobs:
           target: google_apis
           arch: x86_64
           force-avd-creation: true
-          # تخصيص أعلى إمكانيات (4 نواة معالج، 8 جيجا رام، 4 جيجا مساحة تخزين، وتفعيل كرت الشاشة الافتراضي)
+          # تخصيص أعلى إمكانيات مسموحة (4 أنوية، 8 جيجا رام، 4 جيجا مساحة داخلية، وتسريع العتاد)
           emulator-options: -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 8192 -partition-size 4096 -accel on
           disable-animations: true
           script: |
-            # تشغيل الشاشة الافتراضية بدقة عالية تناسب الأندرويد
+            # تشغيل الشاشة الافتراضية بدقة عالية تناسب الأندرويد 1080x1920
             Xvfb :10 -screen 0 1080x1920x24 &
             export DISPLAY=:10
             
-            # بث واجهة المحاكي عبر VNC
+            # بث واجهة المحاكي عبر خادم VNC داخلي لربطه بالـ RDP
             nohup x11vnc -display :10 -forever -shared -nopw -bg -rfbport 5900 &
             
-            # فتح قفل الشاشة للأندرويد تلقائياً بعد الإقلاع
+            # انتظر إقلاع المحاكي ثم افتح قفل الشاشة تلقائياً
             adb wait-for-device
             adb shell input keyevent 82
             
@@ -74,9 +74,8 @@ jobs:
             echo "   - Password: Admin#123"
             echo "==========================================="
             
-            # حلقة تكرارية ذكية لمنع إغلاق السيرفر والمحافظة على التشغيل لأقصى وقت
+            # حلقة تكرارية مستمرة لمنع إغلاق السيرفر والمحافظة على التشغيل لأطول فترة
             while true; do
               echo "[$(date)] Android Emulator 12 (Max Specs) via RDP Active"
               sleep 300
             done
-
