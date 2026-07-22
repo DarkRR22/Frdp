@@ -1,0 +1,82 @@
+name: Android 12 via Remote Desktop (RDP)
+on:
+  workflow_dispatch:
+jobs:
+  secure-android-rdp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3600 # أقصى وقت تشغيل مسموح به في الـ workflow (60 ساعة)
+    steps:
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          # تثبيت الـ RDP والاعتماديات الأساسية لواجهة العرض مع خادم XFCE4 لضمان عمل الـ RDP بشكل صحيح
+          sudo apt-get install -y qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils cpu-checker xvfb x11vnc xrdp net-tools adb xfce4 xfce4-goodies
+          kvm-ok
+
+      - name: Create Custom User & Password
+        run: |
+          # إنشاء مستخدم باسم AnimeXG22 وتعيين كلمة المرور Admin#123
+          sudo useradd -m -s /bin/bash AnimeXG22
+          echo "AnimeXG22:Admin#123" | sudo chpasswd
+          sudo usermod -aG sudo,ssl-cert AnimeXG22
+          
+          # إعداد واجهة XFCE كمظهر افتراضي للمستخدم عند تسجيل الدخول عبر RDP
+          echo "xfce4-session" > /home/AnimeXG22/.xsession
+          sudo chown AnimeXG22:AnimeXG22 /home/AnimeXG22/.xsession
+
+      - name: Configure XRDP Server
+        run: |
+          sudo systemctl enable xrdp
+          sudo systemctl start xrdp
+          # ضبط الإعدادات الافتراضية للاتصال
+          sudo sed -i 's/port=-1/port=ask-1/g' /etc/xrdp/xrdp.ini
+
+      - name: Connect to Tailscale (Official Action)
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTH_KEY }}
+          hostname: gh-runner-android-${{ github.run_id }}
+
+      - name: Get Tailscale IP
+        run: |
+          TS_IP=$(tailscale ip -4)
+          echo "TAILSCALE_IP=$TS_IP" >> $GITHUB_ENV
+          echo "Tailscale IP is: $TS_IP"
+
+      - name: Run Android 12 Emulator & Maintain Connection
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: true
+          # تخصيص أعلى إمكانيات (4 نواة معالج، 8 جيجا رام، 4 جيجا مساحة تخزين، وتفعيل كرت الشاشة الافتراضي)
+          emulator-options: -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 8192 -partition-size 4096 -accel on
+          disable-animations: true
+          script: |
+            # تشغيل الشاشة الافتراضية بدقة عالية تناسب الأندرويد
+            Xvfb :10 -screen 0 1080x1920x24 &
+            export DISPLAY=:10
+            
+            # بث واجهة المحاكي عبر VNC
+            nohup x11vnc -display :10 -forever -shared -nopw -bg -rfbport 5900 &
+            
+            # فتح قفل الشاشة للأندرويد تلقائياً بعد الإقلاع
+            adb wait-for-device
+            adb shell input keyevent 82
+            
+            echo "==========================================="
+            echo "=== REMOTE DESKTOP (RDP) ACCESS IS READY ==="
+            echo "1. Open Remote Desktop Connection (mstsc) on your Windows PC."
+            echo "2. Computer: $TAILSCALE_IP"
+            echo "3. Log in with:"
+            echo "   - Username: AnimeXG22"
+            echo "   - Password: Admin#123"
+            echo "==========================================="
+            
+            # حلقة تكرارية ذكية لمنع إغلاق السيرفر والمحافظة على التشغيل لأقصى وقت
+            while true; do
+              echo "[$(date)] Android Emulator 12 (Max Specs) via RDP Active"
+              sleep 300
+            done
+
